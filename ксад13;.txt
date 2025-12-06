@@ -1,0 +1,282 @@
+using System;
+using System.Collections.Generic;
+
+// Простой стек на основе List
+public class MyStack<T>
+{
+    private List<T> s = new List<T>();
+    
+    public void Push(T v) => s.Add(v);
+    
+    public T Pop()
+    {
+        if (Empty()) throw new Exception("Stack empty");
+        T v = s[s.Count - 1];
+        s.RemoveAt(s.Count - 1);
+        return v;
+    }
+    
+    public T Peek()
+    {
+        if (Empty()) throw new Exception("Stack empty");
+        return s[s.Count - 1];
+    }
+    
+    public bool Empty() => s.Count == 0;
+}
+
+class Program
+{
+    static void Main(string[] a)
+    {
+        if (a.Length == 0)
+        {
+            Console.Write("Enter expression: ");
+            string e = Console.ReadLine();
+            Console.Write("Enter variables (like a=5 b=10): ");
+            string v = Console.ReadLine();
+            try
+            {
+                double r = Calc(e, v);
+                Console.WriteLine("Result: " + r);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("Error: " + ex.Message);
+            }
+        }
+        else
+        {
+            try
+            {
+                double r = Calc(a[0], string.Join(" ", a, 1, a.Length - 1));
+                Console.WriteLine(r);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("Error: " + ex.Message);
+            }
+        }
+    }
+
+    static double Calc(string e, string v)
+    {
+        // Парсим переменные
+        var vars = new Dictionary<string, double>();
+        if (!string.IsNullOrWhiteSpace(v))
+        {
+            var parts = v.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            foreach (var p in parts)
+            {
+                if (p.Contains("="))
+                {
+                    var kv = p.Split('=');
+                    if (kv.Length == 2 && double.TryParse(kv[1], out double val))
+                        vars[kv[0]] = val;
+                }
+            }
+        }
+
+        // Конвертируем в обратную польскую запись
+        var rpn = ToRPN(e, vars);
+        
+        // Вычисляем
+        return EvalRPN(rpn);
+    }
+
+    static List<string> ToRPN(string e, Dictionary<string, double> v)
+    {
+        var o = new MyStack<string>(); // стек операций
+        var r = new List<string>();    // выход
+        
+        int i = 0;
+        while (i < e.Length)
+        {
+            char c = e[i];
+            
+            // Пропускаем пробелы
+            if (char.IsWhiteSpace(c))
+            {
+                i++;
+                continue;
+            }
+            
+            // Число
+            if (char.IsDigit(c) || c == '.')
+            {
+                string n = "";
+                while (i < e.Length && (char.IsDigit(e[i]) || e[i] == '.'))
+                    n += e[i++];
+                r.Add(n);
+                continue;
+            }
+            
+            // Переменная
+            if (char.IsLetter(c))
+            {
+                string n = "";
+                while (i < e.Length && char.IsLetterOrDigit(e[i]))
+                    n += e[i++];
+                if (v.ContainsKey(n))
+                    r.Add(v[n].ToString());
+                else
+                    throw new Exception("Unknown variable: " + n);
+                continue;
+            }
+            
+            // Открывающая скобка
+            if (c == '(')
+            {
+                o.Push("(");
+                i++;
+                continue;
+            }
+            
+            // Закрывающая скобка
+            if (c == ')')
+            {
+                while (!o.Empty() && o.Peek() != "(")
+                    r.Add(o.Pop());
+                if (o.Empty()) throw new Exception("Mismatched parentheses");
+                o.Pop(); // удаляем "("
+                i++;
+                continue;
+            }
+            
+            // Операция
+            string op = c.ToString();
+            // Проверяем двухсимвольные операции
+            if (i + 1 < e.Length)
+            {
+                string twoChar = e.Substring(i, 2);
+                if (twoChar == "**" || twoChar == "//" || twoChar == ">>" || twoChar == "<<")
+                {
+                    op = twoChar;
+                    i++;
+                }
+                else if (twoChar == ">=" || twoChar == "<=" || twoChar == "==" || twoChar == "!=")
+                {
+                    op = twoChar;
+                    i++;
+                }
+            }
+            
+            int p = Pri(op);
+            while (!o.Empty() && Pri(o.Peek()) >= p && o.Peek() != "(")
+                r.Add(o.Pop());
+            
+            o.Push(op);
+            i++;
+        }
+        
+        // Выталкиваем оставшиеся операции
+        while (!o.Empty())
+        {
+            if (o.Peek() == "(") throw new Exception("Mismatched parentheses");
+            r.Add(o.Pop());
+        }
+        
+        return r;
+    }
+
+    static int Pri(string op)
+    {
+        switch (op)
+        {
+            case "+":
+            case "-":
+                return 1;
+            case "*":
+            case "/":
+            case "%":
+            case "//":
+            case "<<":
+            case ">>":
+                return 2;
+            case "^":
+            case "**":
+                return 3;
+            default: // унарные операции и функции
+                if (op == "sqrt" || op == "abs" || op == "sin" || op == "cos" || op == "tan" ||
+                    op == "ln" || op == "log" || op == "exp" || op == "floor")
+                    return 4;
+                return 0;
+        }
+    }
+
+    static double EvalRPN(List<string> rpn)
+    {
+        var s = new MyStack<double>();
+        
+        foreach (var t in rpn)
+        {
+            // Число
+            if (double.TryParse(t, out double num))
+            {
+                s.Push(num);
+                continue;
+            }
+            
+            // Бинарные операции
+            if (t == "+" || t == "-" || t == "*" || t == "/" || t == "^" || t == "%" ||
+                t == "**" || t == "//" || t == "<<" || t == ">>" || t == "min" || t == "max")
+            {
+                if (s.Empty()) throw new Exception("Not enough operands");
+                double b = s.Pop();
+                if (s.Empty()) throw new Exception("Not enough operands");
+                double a = s.Pop();
+                
+                double r = 0;
+                switch (t)
+                {
+                    case "+": r = a + b; break;
+                    case "-": r = a - b; break;
+                    case "*": r = a * b; break;
+                    case "/":
+                    case "//":
+                        if (b == 0) throw new Exception("Division by zero");
+                        r = t == "/" ? a / b : Math.Truncate(a / b);
+                        break;
+                    case "^":
+                    case "**": r = Math.Pow(a, b); break;
+                    case "%": r = a % b; break;
+                    case "<<": r = (int)a << (int)b; break;
+                    case ">>": r = (int)a >> (int)b; break;
+                    case "min": r = Math.Min(a, b); break;
+                    case "max": r = Math.Max(a, b); break;
+                }
+                s.Push(r);
+                continue;
+            }
+            
+            // Унарные операции и функции
+            double x = s.Pop();
+            double y = 0;
+            switch (t)
+            {
+                case "abs": y = Math.Abs(x); break;
+                case "sqrt":
+                    if (x < 0) throw new Exception("Sqrt of negative");
+                    y = Math.Sqrt(x); break;
+                case "sin": y = Math.Sin(x); break;
+                case "cos": y = Math.Cos(x); break;
+                case "tan": y = Math.Tan(x); break;
+                case "ln":
+                    if (x <= 0) throw new Exception("Ln of non-positive");
+                    y = Math.Log(x); break;
+                case "log":
+                    if (x <= 0) throw new Exception("Log of non-positive");
+                    y = Math.Log10(x); break;
+                case "exp": y = Math.Exp(x); break;
+                case "floor": y = Math.Floor(x); break;
+                default: throw new Exception("Unknown operation: " + t);
+            }
+            s.Push(y);
+        }
+        
+        if (s.Empty()) throw new Exception("No result");
+        double res = s.Pop();
+        if (!s.Empty()) throw new Exception("Too many numbers");
+        return res;
+    }
+}
